@@ -1,0 +1,3 @@
+test/parity_*.json
+__pycache__/
+data/
