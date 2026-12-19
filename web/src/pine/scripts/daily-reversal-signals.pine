@@ -1,0 +1,92 @@
+//@version=5
+indicator("Daily Level Reversal Signals", overlay=true, max_boxes_count=100, max_labels_count=100)
+
+// ─── Inputs
+showLevels = input.bool(true, "Show previous daily high/low")
+showCurrent = input.bool(false, "Show current daily high/low")
+useDoji = input.bool(true, "Use doji confirmation")
+useEngulfing = input.bool(true, "Use engulfing confirmation")
+dojiPercent = input.float(25.0, "Doji body % of candle range", minval=1, maxval=80, step=1)
+atrLength = input.int(14, "ATR length", minval=1)
+atrBuffer = input.float(0.2, "Stop ATR buffer", minval=0, step=0.05)
+rewardRisk = input.float(2.0, "Reward / risk", minval=0.25, step=0.25)
+boxBars = input.int(12, "Signal box width (bars)", minval=2, maxval=100)
+maxSignals = input.int(10, "Keep recent signals", minval=1, maxval=50)
+
+// ─── Previous and current daily levels
+previousHigh = request.security(syminfo.tickerid, "D", high[1], lookahead=barmerge.lookahead_on)
+previousLow = request.security(syminfo.tickerid, "D", low[1], lookahead=barmerge.lookahead_on)
+currentHigh = request.security(syminfo.tickerid, "D", high, lookahead=barmerge.lookahead_on)
+currentLow = request.security(syminfo.tickerid, "D", low, lookahead=barmerge.lookahead_on)
+
+// Keep the chart clean: only the latest two calendar days are marked.
+recentWindow = time >= last_bar_time - 2 * 24 * 60 * 60 * 1000
+plot(showLevels and recentWindow ? previousHigh : na, "Previous Daily High", color=color.new(color.red, 10), linewidth=2, style=plot.style_linebr)
+plot(showLevels and recentWindow ? previousLow : na, "Previous Daily Low", color=color.new(color.lime, 10), linewidth=2, style=plot.style_linebr)
+plot(showCurrent and recentWindow ? currentHigh : na, "Current Daily High", color=color.new(color.orange, 15), linewidth=1, style=plot.style_linebr)
+plot(showCurrent and recentWindow ? currentLow : na, "Current Daily Low", color=color.new(color.orange, 15), linewidth=1, style=plot.style_linebr)
+
+// ─── Candlestick confirmation
+candleRange = high - low
+body = math.abs(close - open)
+isDoji = candleRange > 0 and body <= candleRange * (dojiPercent / 100)
+bullishDoji = isDoji and close >= low + candleRange * 0.55
+bearishDoji = isDoji and close <= low + candleRange * 0.45
+
+bullishEngulfing = close > open and close[1] < open[1] and open <= close[1] and close >= open[1]
+bearishEngulfing = close < open and close[1] > open[1] and open >= close[1] and close <= open[1]
+
+bullishConfirmation = (useDoji and bullishDoji) or (useEngulfing and bullishEngulfing)
+bearishConfirmation = (useDoji and bearishDoji) or (useEngulfing and bearishEngulfing)
+
+// A long sweeps the previous low and closes back above it.
+// A short sweeps the previous high and closes back below it.
+longSignal = barstate.isconfirmed and not na(previousLow) and low <= previousLow and close > previousLow and bullishConfirmation
+shortSignal = barstate.isconfirmed and not na(previousHigh) and high >= previousHigh and close < previousHigh and bearishConfirmation
+
+atr = ta.atr(atrLength)
+var box[] rewardBoxes = array.new_box()
+var box[] riskBoxes = array.new_box()
+var label[] signalLabels = array.new_label()
+
+keepSignal(box reward, box risk, label marker) =>
+    array.push(rewardBoxes, reward)
+    array.push(riskBoxes, risk)
+    array.push(signalLabels, marker)
+    if array.size(rewardBoxes) > maxSignals
+        box.delete(array.shift(rewardBoxes))
+        box.delete(array.shift(riskBoxes))
+        label.delete(array.shift(signalLabels))
+
+if longSignal
+    entry = close
+    stop = low - atr * atrBuffer
+    risk = math.max(entry - stop, syminfo.mintick)
+    target = entry + risk * rewardRisk
+    rewardBox = box.new(bar_index, target, bar_index + boxBars, entry, xloc=xloc.bar_index,
+         bgcolor=color.new(color.lime, 84), border_color=color.new(color.lime, 20),
+         text="LONG\nTP", text_color=color.lime, text_size=size.tiny, text_halign=text.align_center, text_valign=text.align_center)
+    riskBox = box.new(bar_index, entry, bar_index + boxBars, stop, xloc=xloc.bar_index,
+         bgcolor=color.new(color.red, 86), border_color=color.new(color.red, 25),
+         text="SL", text_color=color.red, text_size=size.tiny, text_halign=text.align_center, text_valign=text.align_center)
+    marker = label.new(bar_index, low, bullishEngulfing ? "LONG · ENG" : "LONG · DOJI",
+         style=label.style_label_up, color=color.lime, textcolor=color.black, size=size.tiny)
+    keepSignal(rewardBox, riskBox, marker)
+
+if shortSignal
+    entry = close
+    stop = high + atr * atrBuffer
+    risk = math.max(stop - entry, syminfo.mintick)
+    target = entry - risk * rewardRisk
+    rewardBox = box.new(bar_index, entry, bar_index + boxBars, target, xloc=xloc.bar_index,
+         bgcolor=color.new(color.lime, 84), border_color=color.new(color.lime, 20),
+         text="SHORT\nTP", text_color=color.lime, text_size=size.tiny, text_halign=text.align_center, text_valign=text.align_center)
+    riskBox = box.new(bar_index, stop, bar_index + boxBars, entry, xloc=xloc.bar_index,
+         bgcolor=color.new(color.red, 86), border_color=color.new(color.red, 25),
+         text="SL", text_color=color.red, text_size=size.tiny, text_halign=text.align_center, text_valign=text.align_center)
+    marker = label.new(bar_index, high, bearishEngulfing ? "SHORT · ENG" : "SHORT · DOJI",
+         style=label.style_label_down, color=color.red, textcolor=color.white, size=size.tiny)
+    keepSignal(rewardBox, riskBox, marker)
+
+alertcondition(longSignal, "Daily level LONG", "Daily level LONG signal on {{ticker}}")
+alertcondition(shortSignal, "Daily level SHORT", "Daily level SHORT signal on {{ticker}}")

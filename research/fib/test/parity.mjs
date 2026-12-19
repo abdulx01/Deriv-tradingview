@@ -1,9 +1,9 @@
-// Parity check, step 2: run js/fib.js on the candles in test/parity_<SYM>.json and compare every fib and
-// signal with the Python fib_engine results stored there.   node test/parity.mjs R_25 R_10 R_50
+// Parity check, step 2: run research/fib/fib.js on the candles in research/fib/test/parity_<SYM>.json and compare every fib and
+// signal with the Python fib_engine results stored there.   node research/fib/test/parity.mjs R_25 R_10 R_50
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { FibEngine } = require('../js/fib.js');
+const { FibEngine } = require('../fib.js');
 
 const syms = process.argv.slice(2).length ? process.argv.slice(2) : ['R_25', 'R_10', 'R_50'];
 const close = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));

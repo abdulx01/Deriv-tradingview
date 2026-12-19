@@ -1,0 +1,33 @@
+//@version=5
+indicator("Daily High & Low", overlay=true)
+
+// Settings
+showCurrent = input.bool(true, "Show Current Day High/Low")
+showPrevious = input.bool(true, "Show Previous Day High/Low")
+
+// Detect a new trading day
+newDay = ta.change(time("D")) != 0
+
+// Track current day's high and low
+var float dailyHigh = na
+var float dailyLow = na
+
+if newDay or na(dailyHigh)
+    dailyHigh := high
+    dailyLow := low
+else
+    dailyHigh := math.max(dailyHigh, high)
+    dailyLow := math.min(dailyLow, low)
+
+// Previous completed day's levels
+previousHigh = request.security(syminfo.tickerid, "D", high[1], lookahead=barmerge.lookahead_on)
+previousLow = request.security(syminfo.tickerid, "D", low[1], lookahead=barmerge.lookahead_on)
+
+// Keep only the latest two days. Older history is intentionally hidden.
+recentWindow = time >= last_bar_time - 2 * 24 * 60 * 60 * 1000
+
+// Line-only levels
+plot(showCurrent and recentWindow ? dailyHigh : na, title="Current Daily High", color=color.lime, linewidth=2, style=plot.style_linebr)
+plot(showCurrent and recentWindow ? dailyLow : na, title="Current Daily Low", color=color.red, linewidth=2, style=plot.style_linebr)
+plot(showPrevious and recentWindow ? previousHigh : na, title="Previous Daily High", color=color.new(color.lime, 35), linewidth=1, style=plot.style_linebr)
+plot(showPrevious and recentWindow ? previousLow : na, title="Previous Daily Low", color=color.new(color.red, 35), linewidth=1, style=plot.style_linebr)

@@ -1,10 +1,8 @@
 /* Drawing tools with per-drawing settings and per-tool default templates.
  * A drawing = {id, type, pts: [{t, p}, ...], props: {...}, hidden, locked}; t = seconds, p = price, so drawings
- * stay put across timeframes. Saved per symbol in localStorage. Rendered by the chart's overlay primitive.
+ * stay put across timeframes. Saved per symbol in localStorage (ES module, ported from the first app). Rendered by the chart's overlay primitive.
  * The chart supplies `m`: tToX, xToT, tToL, pToY, yToP, barAtX, bars(), fmt, tf(), redraw(), askText(), host.
  */
-(function (root) {
-  'use strict';
   var FONT = '-apple-system, "Segoe UI", Roboto, Arial, sans-serif';
   var DASH = { solid: [], dashed: [6, 4], dotted: [2, 3] };
   function lv(v, c, on) { return { v: v, c: c, on: on !== false }; }
@@ -12,6 +10,7 @@
              lv(0.786, '#00bcd4'), lv(1, '#787b86'), lv(1.618, '#2962ff'), lv(2.618, '#f23645'), lv(3.618, '#9c27b0'), lv(4.236, '#e91e63')];
   var FIBEXT = [lv(0, '#787b86'), lv(0.236, '#f23645'), lv(0.382, '#ff9800'), lv(0.5, '#4caf50'), lv(0.618, '#089981'),
                 lv(0.786, '#00bcd4'), lv(1, '#787b86'), lv(1.272, '#2962ff', false), lv(1.618, '#2962ff'), lv(2, '#9c27b0', false), lv(2.618, '#f23645')];
+  var FIBOTE = [lv(0, '#787b86'), lv(0.5, '#4caf50'), lv(0.618, '#089981'), lv(0.706, '#f0b90b'), lv(0.79, '#ff9800'), lv(1, '#787b86')];
   function line(o) { return Object.assign({ color: '#2962ff', width: 2, style: 'solid' }, o); }
   function pos(o) { return Object.assign({ rr: 3, account: 1000, riskPct: 1, tpColor: '#089981', slColor: '#f23645', showResult: true }, o); }
 
@@ -28,6 +27,9 @@
     channel:  { name: 'Parallel channel', pts: 3, props: line({ fillColor: '#2962ff', fillOpacity: 0.1, middle: true, extendLeft: false, extendRight: false }) },
     fib:      { name: 'Fib retracement', pts: 2, props: { width: 1, style: 'solid', levels: FIB, extendLeft: false, extendRight: false, reverse: false,
                 showLevels: true, showPrices: true, fill: true, fillOpacity: 0.08, trendLine: true } },
+    fibote:   { name: 'Fib OTE (0.618 / 0.706 / 0.79)', pts: 2, props: { width: 1, style: 'solid', levels: FIBOTE, extendLeft: false, extendRight: true, reverse: false,
+                showLevels: true, showPrices: true, fill: true, fillOpacity: 0.08, trendLine: true } },
+    pitchfork: { name: 'Pitchfork', pts: 3, props: line({ color: '#ff9800', width: 1, fillColor: '#ff9800', fillOpacity: 0.08 }) },
     fibext:   { name: 'Trend-based fib extension', pts: 3, props: { width: 1, style: 'solid', levels: FIBEXT, extendLeft: false, extendRight: false,
                 showLevels: true, showPrices: true, fill: true, fillOpacity: 0.08, trendLine: true } },
     rect:     { name: 'Rectangle', pts: 2, props: line({ color: '#9c27b0', width: 1, fillColor: '#9c27b0', fillOpacity: 0.15, extendRight: false, text: '' }) },
@@ -39,8 +41,8 @@
     text:     { name: 'Text', pts: 1, props: { text: '', color: '#e0e3eb', fontSize: 14, bold: false, bg: false, bgColor: '#2962ff' } }
   };
   var GROUPS = [
-    { id: 'lines', name: 'Lines', tools: ['trend', 'ray', 'extended', 'arrow', 'hline', 'hray', 'vline', 'cross', 'channel'] },
-    { id: 'fib', name: 'Fibonacci', tools: ['fib', 'fibext'] },
+    { id: 'lines', name: 'Lines', tools: ['trend', 'ray', 'extended', 'arrow', 'hline', 'hray', 'vline', 'cross', 'channel', 'pitchfork'] },
+    { id: 'fib', name: 'Fibonacci', tools: ['fib', 'fibote', 'fibext'] },
     { id: 'shapes', name: 'Shapes', tools: ['rect', 'ellipse', 'brush'] },
     { id: 'measure', name: 'Positions & measure', tools: ['long', 'short', 'measure'] },
     { id: 'text', name: 'Text', tools: ['text'] }
@@ -92,6 +94,12 @@
     for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
     ctx.stroke(); ctx.setLineDash([]);
   }
+  function isFib(d) { return d.type === 'fib' || d.type === 'fibote' || d.type === 'fibext'; }
+  // pitchfork: median from the pivot through the middle of B-C, tines through B and C parallel to it
+  function forkLines(X) {
+    var A = X[0], B = X[1], C = X[2], M = { x: (B.x + C.x) / 2, y: (B.y + C.y) / 2 }, dx = M.x - A.x, dy = M.y - A.y;
+    return [extend(A, M, false, true), extend(B, { x: B.x + dx, y: B.y + dy }, false, true), extend(C, { x: C.x + dx, y: C.y + dy }, false, true)];
+  }
   function isPos(d) { return d.type === 'long' || d.type === 'short'; }
   // position: pts[0] = entry (its time = left edge), pts[1].p sets the risk distance, pts[1].t = right edge
   function posLevels(d) {
@@ -101,7 +109,7 @@
   }
   function toolDefaults(type) {
     var base = clone(TOOLS[type].props);
-    try { var saved = JSON.parse(localStorage.getItem('msnr-chart:tooldef:' + type)); if (saved) Object.assign(base, saved); } catch (e) {}
+    try { var saved = JSON.parse(localStorage.getItem('deriv-chartview:tooldef:' + type)); if (saved) Object.assign(base, saved); } catch (e) {}
     return base;
   }
 
@@ -128,11 +136,11 @@
   P.load = function (sym) {
     this.sym = sym; this.sel = null; this.mk = null; this.drag = null; this.undoStack = []; this.redoStack = [];
     var raw = [];
-    try { raw = JSON.parse(localStorage.getItem('msnr-chart:draw:' + sym)) || []; } catch (e) {}
+    try { raw = JSON.parse(localStorage.getItem('deriv-chartview:draw:' + sym)) || []; } catch (e) {}
     this.items = raw.map(this.migrate, this).filter(Boolean);
     this.changed(false);
   };
-  P.save = function () { try { localStorage.setItem('msnr-chart:draw:' + this.sym, JSON.stringify(this.items)); } catch (e) {} };
+  P.save = function () { try { localStorage.setItem('deriv-chartview:draw:' + this.sym, JSON.stringify(this.items)); } catch (e) {} };
   P.changed = function (persist) { if (persist !== false) this.save(); this.onChange(); this.onSelect(this.sel); this.m.redraw(); };
   P.snap = function () {
     this.undoStack.push(JSON.stringify(this.items));
@@ -264,6 +272,10 @@
       var E = extend(A, B, p.extendLeft, p.extendRight);
       return distSeg(x, y, E[0], E[1]) <= tol;
     }
+    if (d.type === 'pitchfork') {
+      if (X.length < 3) return distSeg(x, y, A, B) <= tol;
+      return distSeg(x, y, X[1], X[2]) <= tol || forkLines(X).some(function (L) { return distSeg(x, y, L[0], L[1]) <= tol; });
+    }
     if (d.type === 'channel') {
       if (X.length < 3) return distSeg(x, y, A, B) <= tol;
       var off = this.chanOff(X), E1 = extend(A, B, p.extendLeft, p.extendRight);
@@ -284,7 +296,7 @@
       var q = (x - cx) * (x - cx) / (rx * rx) + (y - cy) * (y - cy) / (ry * ry);
       return q <= 1.15;
     }
-    if (d.type === 'fib' || d.type === 'fibext') {
+    if (isFib(d)) {
       var sp = this.fibSpan(d, X, w);
       if (x >= sp[0] - tol && x <= sp[1] + tol) {
         var L = this.fibPrices(d);
@@ -412,6 +424,9 @@
     var k = e.key;
     if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'Z')) { if (e.shiftKey) this.redo(); else this.undo(); return true; }
     if ((e.ctrlKey || e.metaKey) && (k === 'y' || k === 'Y')) { this.redo(); return true; }
+    if ((e.ctrlKey || e.metaKey) && (k === 'c' || k === 'C') && this.sel) { this.clip = clone(this.sel); return true; }
+    if ((e.ctrlKey || e.metaKey) && (k === 'v' || k === 'V') && this.clip) { this.duplicate(this.clip); this.clip = clone(this.sel); return true; }
+    if ((e.ctrlKey || e.metaKey) && (k === 'd' || k === 'D') && this.sel) { this.duplicate(this.sel); return true; }
     if (k === 'Escape') {
       if (this.mk || this.tool !== 'cursor') { this.setTool('cursor'); return true; }
       if (this.sel) { this.select(null); return true; }
@@ -491,6 +506,15 @@
       if (p.text) label(ctx, p.text, (A.x + B.x) / 2, (A.y + B.y) / 2 - 10, p.color, 'center');
       return;
     }
+    if (d.type === 'pitchfork') {
+      if (X.length < 3) { stroke(ctx, [A, B], p.color, p.width, p.style); return; }
+      var F = forkLines(X);
+      ctx.fillStyle = rgba(p.fillColor, p.fillOpacity);
+      ctx.beginPath(); ctx.moveTo(F[1][0].x, F[1][0].y); ctx.lineTo(F[1][1].x, F[1][1].y); ctx.lineTo(F[2][1].x, F[2][1].y); ctx.lineTo(F[2][0].x, F[2][0].y); ctx.closePath(); ctx.fill();
+      F.forEach(function (L) { stroke(ctx, L, p.color, p.width, p.style); });
+      stroke(ctx, [X[1], X[2]], p.color, p.width, 'dashed');
+      return;
+    }
     if (d.type === 'channel') {
       var E1 = extend(A, B, p.extendLeft, p.extendRight);
       stroke(ctx, E1, p.color, p.width, p.style);
@@ -516,7 +540,7 @@
       ctx.setLineDash(DASH[p.style] || []); ctx.strokeStyle = p.color; ctx.lineWidth = p.width; ctx.stroke(); ctx.setLineDash([]);
       return;
     }
-    if (d.type === 'fib' || d.type === 'fibext') { this.drawFib(ctx, d, X, w); return; }
+    if (isFib(d)) { this.drawFib(ctx, d, X, w); return; }
     if (d.type === 'measure') { this.drawMeasure(ctx, d, A, B); return; }
     if (isPos(d)) this.drawPosition(ctx, d, A, B);
   };
@@ -661,9 +685,9 @@
       if (e.target.id === 'lvAdd') { props.levels.push(lv(1.272, '#2962ff')); renderLevels(); self.m.redraw(); return; }
       if (a === 'ok') close(true);
       else if (a === 'cancel') close(false);
-      else if (a === 'def') { read(); try { localStorage.setItem('msnr-chart:tooldef:' + d.type, JSON.stringify(props)); } catch (er) {} e.target.textContent = 'Saved ✓'; }
+      else if (a === 'def') { read(); try { localStorage.setItem('deriv-chartview:tooldef:' + d.type, JSON.stringify(props)); } catch (er) {} e.target.textContent = 'Saved ✓'; }
       else if (a === 'reset') {
-        try { localStorage.removeItem('msnr-chart:tooldef:' + d.type); } catch (er) {}
+        try { localStorage.removeItem('deriv-chartview:tooldef:' + d.type); } catch (er) {}
         var keep = d.type === 'text' ? props.text : null;
         d.props = props = clone(tool.props);
         if (keep != null) props.text = keep;
@@ -685,5 +709,4 @@
     var first = back.querySelector('input,select');
     if (first) setTimeout(function () { first.focus(); }, 0);
   };
-  root.MSNRDraw = { Drawings: Drawings, TOOLS: TOOLS, GROUPS: GROUPS, rgba: rgba, label: label, esc: esc };
-})(window);
+  export { Drawings, TOOLS, GROUPS, rgba, label, esc };

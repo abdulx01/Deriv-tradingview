@@ -1,7 +1,7 @@
 """Parity check, step 1: fetch Deriv candles and run the scanner's Python fib_engine on them.
-Writes test/parity_<SYM>.json (candles + Python results) for test/parity.mjs.
+Writes research/fib/test/parity_<SYM>.json (candles + Python results) for research/fib/test/parity.mjs.
 
-    /root/msnr-signal/.venv/bin/python test/dump_py.py R_25 R_10 R_50
+    /root/msnr-signal/.venv/bin/python research/fib/test/dump_py.py R_25 R_10 R_50
 """
 import asyncio, json, sys, time
 from pathlib import Path

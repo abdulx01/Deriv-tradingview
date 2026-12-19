@@ -215,5 +215,5 @@
 
   var api = { FibEngine: FibEngine, LEVELS: LEVELS, FIB_CFG: FIB_CFG, sweepEngulf: sweepEngulf, fibLevel: lvl, H1: H1, M15: M15 };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  else root.MSNRFib = api;
+  else root.DerivChartviewFib = api;
 })(typeof window !== 'undefined' ? window : this);
